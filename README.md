@@ -2,7 +2,7 @@
 
 Leitor do Google Voos usado pelo RadarPassagens (https://radarpassagens.pages.dev). Roda no GitHub Actions: um Chrome sem interface abre o Google Voos com `gl=BR`, lê o calendário de preços (só ida, ~330 dias) e a aba "Menores preços" do par de datas, e envia o resultado ao Worker do site.
 
-Não há chave de API paga e nada roda em computador pessoal: tudo roda nos executores hospedados do GitHub (`ubuntu-latest`). **O repositório é público (desde 2026-11-27)**: não há segredos no código (`WORKER_URL` e `INGEST_SECRET` são secrets do repositório e não aparecem nem em forks), e repositório público tem minutos de Actions ilimitados, o que as rotas salvas (~115 min por dia) exigem. Até 2026-11-27 a leitura preferia executores no PC do Rafael (IP brasileiro residencial); o teste do dia mostrou que o que mudava o preço era o navegador, não o IP, e os executores do PC foram desligados.
+Não há chave de API paga. A varredura diária e a busca normal rodam nos executores hospedados do GitHub (`ubuntu-latest`); só a busca rápida usa o agente do PC. **O repositório é público (desde 2026-11-27)**: não há segredos no código (`WORKER_URL` e `INGEST_SECRET` são secrets do repositório e não aparecem nem em forks), e repositório público tem minutos de Actions ilimitados, o que as rotas salvas (~115 min por dia) exigem. Até 2026-11-27 a leitura preferia executores no PC do Rafael (IP brasileiro residencial); o teste do dia mostrou que o que mudava o preço era o navegador, não o IP, e os executores do PC foram desligados.
 
 **Edge, não Chrome:** os fluxos `buscar`, `confirmar`, `verificar` e `salvas` instalam o Microsoft Edge no executor e usam `CHROME_BIN=microsoft-edge`. Teste de 27/11/2026, mesmas rotas e datas: o Edge no GitHub (IP dos EUA) leu o mesmo preço do PC em 5 de 5 rotas lidas (GRU>JDO deu R$ 723 contra R$ 725); o Chrome lia mais caro. Ressalva: do IP dos EUA 2 de 7 rotas não leram na primeira rodada (GRU>BSB nunca leu em 3 tentativas), enquanto uma VM em São Paulo (datacenter) e o PC leram as 7. Falha aparece como cobertura baixa, nunca como preço inventado. Se isso incomodar no dia a dia, o caminho é um servidor no Brasil (a partir de ~R$ 30 por mês), ainda não contratado.
 
@@ -21,5 +21,11 @@ Ler o Google Voos por navegador automatizado é de uso pessoal e volume baixo; s
 - `scan/medir.mjs` e `scan/ab.mjs`: medições locais (gastam consultas ao Google; poucas e espaçadas). Resultados em `apoio/plans/2026-11-21-f30-medicao.md` (projeto monitor-milhas).
 - O perfil temporário do navegador é apagado ao fechar.
 
+## Rotas salvas e erros do Google (2026-11-30)
+- `scan/salvas.mjs`: quando o Google responde "Algo deu errado", o trecho vai para o fim da fila e recebe mais 1 acesso (máximo de 2 por trecho). Espera 60 s após cada erro; 6 seguidos = pausa de 10 min; 12 seguidos = para a origem. Uma leitura sem esse erro zera a contagem.
+- Captcha (`ErroBloqueio`) para na hora. Sem troca de IP, de máquina ou disfarce. O que não foi lido mantém o dado anterior.
+- Menos de 80% dos trechos atualizados gera um alerta na execução do GitHub (se a origem não parar por captcha); nenhum atualizado = execução com erro.
+- Na busca sob demanda, a espera depois desse erro é de 60 s. Se uma perna falha, a outra para.
+
 ## Busca rápida (2026-11-28)
-`scan/rapida.mjs` (job `rapida`, pego pelo agente do PC), `scan/leitorHttp.mjs` (leitura direta, ritmo, disjuntor), `scan/orcamento.mjs` (amostra e refino), `scan/aceite.mjs` (medições locais). Testes: `node --test test/` (84). O extrator só lê as listas de voos do bloco `ds:1`; ver a armadilha no CLAUDE.md do monitor-milhas.
+`scan/rapida.mjs` (job `rapida`, pego pelo agente do PC), `scan/leitorHttp.mjs` (leitura direta, ritmo, disjuntor), `scan/orcamento.mjs` (amostra e refino), `scan/aceite.mjs` (medições locais). Testes: `node --test test/` (95). O extrator só lê as listas de voos do bloco `ds:1`; ver a armadilha no CLAUDE.md do monitor-milhas.

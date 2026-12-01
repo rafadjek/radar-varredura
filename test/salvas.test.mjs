@@ -1,0 +1,103 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { varrerSalvas } from "../scan/salvas.mjs";
+import { lerCalendario } from "../scan/calendario.mjs";
+import { ErroBloqueio } from "../scan/navegador.mjs";
+
+const boa = { cobertura: 330, motivo: null, feitas: 1, dias: {} };
+const erro = { cobertura: 0, motivo: "erro_google", feitas: 1, dias: {} };
+const destinos = (n) => Array.from({ length: n }, (_, i) => `D${String.fromCharCode(65 + i)}X`);
+
+function rodar(n, responder) {
+  const acessos = []; const enviados = []; const pausas = [];
+  const r = varrerSalvas({
+    origem: "SAO", destinos: destinos(n),
+    ler: async (de, para, o) => { acessos.push({ rota: `${de}>${para}`, ...o }); return responder(acessos.length); },
+    enviar: async (d, s) => { enviados.push(`${d}/${s}`); },
+    esperar: async (ms) => { pausas.push(ms); },
+  });
+  return { r, acessos, enviados, pausas };
+}
+
+test("salvas: tudo bem = uma passada e nenhuma pausa longa", async () => {
+  const x = rodar(3, () => boa);
+  assert.equal(await x.r, 6);
+  assert.equal(x.acessos.length, 6);
+  assert.ok(x.pausas.every((p) => p === 5000));
+});
+
+test("salvas: trecho com erro do Google volta no fim, com uma tentativa só", async () => {
+  const x = rodar(2, (n) => (n === 2 ? erro : boa));
+  assert.equal(await x.r, 4);
+  assert.deepEqual(x.acessos.map((a) => a.rota), ["SAO>DAX", "DAX>SAO", "SAO>DBX", "DBX>SAO", "DAX>SAO"]);
+  assert.equal(x.acessos.at(-1).tentativas, 1);
+  assert.ok(x.enviados.includes("DAX/volta"));
+  assert.deepEqual(x.pausas, [5000, 60000, 5000, 600000]);
+});
+
+test("salvas: máquina toda ruim para em 12 acessos, com uma pausa longa e sem segunda passada", async () => {
+  const x = rodar(18, () => erro);
+  assert.equal(await x.r, 0);
+  assert.equal(x.acessos.length, 12);
+  assert.equal(x.pausas.filter((p) => p === 600000).length, 1);
+});
+
+test("salvas: uma leitura boa zera a contagem de erros", async () => {
+  const x = rodar(10, (n) => (n !== 7 && n < 14 ? erro : boa));
+  assert.equal(await x.r, 20);
+});
+
+test("salvas: quem já gastou dois acessos não volta para a fila", async () => {
+  const x = rodar(1, (n) => (n === 1 ? { ...erro, feitas: 2 } : boa));
+  assert.equal(await x.r, 1);
+  assert.equal(x.acessos.length, 2);
+});
+
+test("salvas: a contagem de erros continua da primeira para a segunda passada", async () => {
+  // 6 leituras: 1 boa, 5 erros. A segunda passada chega ao 6o erro no primeiro acesso, faz uma pausa longa e segue.
+  const x = rodar(3, (n) => (n === 1 ? boa : erro));
+  assert.equal(await x.r, 1);
+  assert.equal(x.acessos.length, 11);
+  assert.equal(x.pausas.filter((p) => p === 600000).length, 2); // entre as passadas e no 6o erro
+});
+
+test("calendário: cancelado no meio da espera para sem novo acesso", async () => {
+  let consultas = 0;
+  const p = pagina("Carregando");
+  const r = await lerCalendario(p, "GRU", "SSA", { cancelado: () => ++consultas > 3 });
+  assert.equal(p.acessos, 1);
+  assert.equal(r.cobertura, 0);
+});
+
+test("salvas: captcha para na hora", async () => {
+  const x = rodar(5, (n) => { if (n === 2) throw new ErroBloqueio("teste"); return boa; });
+  await assert.rejects(x.r, ErroBloqueio);
+  assert.equal(x.acessos.length, 2);
+});
+
+// Página de mentira: roda a função REAL do leitor com `document` e `location` falsos.
+function pagina(texto, href = "https://www.google.com/travel/flights") {
+  const p = { acessos: 0, navegar: async () => { p.acessos++; } };
+  p.avaliar = async (fn, ...args) => new Function("document", "location", `return (${fn})(...${JSON.stringify(args)})`)(
+    { body: { innerText: texto }, querySelectorAll: () => [] }, { href });
+  return p;
+}
+
+test("calendário: 'Algo deu errado' é reconhecido em segundos e devolvido com o motivo", async () => {
+  const p = pagina("Resultados da busca Nenhum resultado encontrado. Algo deu errado. Atualizar");
+  const inicio = Date.now();
+  const r = await lerCalendario(p, "GRU", "SSA", { pararNoErro: true });
+  assert.deepEqual([r.motivo, r.feitas, r.cobertura, p.acessos], ["erro_google", 1, 0, 1]);
+  assert.ok(Date.now() - inicio < 10000);
+});
+
+test("calendário: rota sem voo continua diferente de erro do Google", async () => {
+  const r = await lerCalendario(pagina("Não há nenhum voo para sua pesquisa"), "SJK", "GRU", { pararNoErro: true });
+  assert.equal(r.motivo, "sem_voos");
+});
+
+test("calendário: captcha vira ErroBloqueio no primeiro acesso", async () => {
+  const p = pagina("", "https://www.google.com/sorry/index?continue=x");
+  await assert.rejects(lerCalendario(p, "GRU", "SSA"), ErroBloqueio);
+  assert.equal(p.acessos, 1);
+});

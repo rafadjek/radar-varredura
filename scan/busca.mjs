@@ -14,7 +14,8 @@ async function lerPerna({ job, origem, destino, sentido, log, leitura, estado = 
   const chrome = await abrirChrome();
   try {
     const [de, para] = sentido === "ida" ? [origem, destino] : [destino, origem];
-    const r = await lerCalendario(chrome, de, para, { log, cancelado: () => estado.falhou });
+    const r = await lerCalendario(chrome, de, para, { log, cancelado: () => estado.falhou })
+      .catch((e) => { estado.falhou = true; throw e; }); // captcha ou navegador caído: a outra perna também para
     if (!r.cobertura) { estado.falhou = true; throw new Error(`sem preços de ${de} para ${para}`); } // sem uma perna não há ida e volta: a outra para de ler
     if (estado.falhou) { const e = new Error("leitura cancelada: a outra perna não tem voo"); e.cancelada = true; throw e; } // calendário pela metade não vai ao Worker
     await postar("/api/varredura/resultado", { job, tipo: "calendario", origem, destino, sentido, dias: r.dias, cobertura: r.cobertura, leitura, lidoEm: agora() });
@@ -75,8 +76,8 @@ export async function buscar({ job, origem, destino, dias, margem, log, leitura 
   const caiu = [ida, volta].filter((x) => x.status === "rejected");
   if (caiu.length) {
     // a perna cancelada devolve o que já leu, e o erro útil é o da que não tem voo
-    const x = caiu.find((c) => !c.reason.cancelada) || caiu[0];
-    await avisar(job, "erro", x.reason.message.slice(0, 190));
+    const x = caiu.find((c) => c.reason.name === "ErroBloqueio") || caiu.find((c) => !c.reason.cancelada) || caiu[0];
+    await avisar(job, "erro", x.reason.name === "ErroBloqueio" ? "google_bloqueou" : x.reason.message.slice(0, 190));
     throw x.reason;
   }
   // Desde a F3.3 a busca só entrega o calendário. Os preços reais de agência vêm da verificação automática dos

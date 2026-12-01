@@ -1,5 +1,6 @@
 import { dormir } from "./chrome.mjs";
 import { rotaConfere } from "./pagina.mjs";
+import { ErroBloqueio, paginaBloqueada } from "./navegador.mjs";
 import { construirTfs } from "./tfs.mjs";
 
 // Funções que rodam DENTRO da página do Google Voos (por isso não usam nada deste arquivo).
@@ -13,6 +14,14 @@ function semVoos() {
   const t = (document.body.innerText || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   return t.includes("nao ha nenhum voo para sua pesquisa");
 }
+// A página abriu na rota certa, mas o Google não entregou os voos ("Nenhum resultado encontrado. Algo deu errado.").
+// Capturado em 30/11/2026 num executor do GitHub: sem captcha, varia por máquina e costuma vir em sequência.
+function erroDoGoogle() {
+  if (!document.body) return false;
+  const t = (document.body.innerText || "").toLowerCase();
+  return t.includes("nenhum resultado encontrado") && t.includes("algo deu errado");
+}
+function endereco() { return location.href; }
 function abrirSeletor() {
   const el = [...document.querySelectorAll("input")].find((e) => /partida/i.test(e.getAttribute("aria-label") || "") && e.getBoundingClientRect().width > 0);
   if (!el) return false;
@@ -111,33 +120,51 @@ async function esperarEstavel(chrome, limiteMs = 8000, iguais = 4) {
 }
 
 // Calendário só ida de um sentido (origem -> destino), até ~11 meses. Soma o que cada tentativa trouxe.
-// Devolve { dias, cobertura, completo }.
+// Devolve { dias, cobertura, completo, motivo, feitas }: `motivo` é o da última página sem resultado ("erro_google",
+// "sem_voos", "sem_resultados" ou null) e `feitas` é quantas vezes a página foi aberta. Captcha/"sorry" = ErroBloqueio.
+// `pararNoErro`: no "Algo deu errado" devolve na hora, para quem chama tentar mais tarde (rotas salvas).
 // `cancelado()` verdadeiro = outra parte da busca já falhou (ex.: a volta não tem voo), então ler mais não serve.
 // Repetir só vale enquanto traz dia novo: rota de poucos voos (ex.: SAO>SJK, 280 de 330 dias) nunca completa o
 // calendário, e repetir sem ganho gastava 3 leituras de ~2 min (e consultas ao Google) à toa.
-export async function lerCalendario(chrome, origem, destino, { log = () => {}, tentativas = 3, hoje = new Date(), cancelado = () => false } = {}) {
+export async function lerCalendario(chrome, origem, destino, { log = () => {}, tentativas = 3, hoje = new Date(), cancelado = () => false, pararNoErro = false } = {}) {
   const base = new Date(hoje.getTime() + 30 * 86400000).toISOString().slice(0, 10);
   const desde = hoje.toISOString().slice(0, 10);
   const dias = {};
   const lerTudo = async () => { for (const [iso, p] of await chrome.avaliar(lerCelulas)) if (p !== null) dias[iso] = p; };
   let completo = false;
+  let motivo = null;
+  let feitas = 0;
   for (let t = 1; t <= tentativas && !completo; t++) {
     if (cancelado()) { log(`${origem}>${destino}: leitura cancelada (a outra perna da busca falhou)`); break; }
     const antesDaTentativa = Object.keys(dias).length;
-    if (t > 1) await dormir(20000); // o Google estranha recargas seguidas
+    // O Google estranha recargas seguidas; o erro é visto em segundos, então espera mais para não subir o ritmo.
+    if (t > 1) await dormir(motivo === "erro_google" ? 60000 : 20000);
+    if (cancelado()) { log(`${origem}>${destino}: leitura cancelada (a outra perna da busca falhou)`); break; }
     await chrome.navegar(urlSoIda(origem, destino, base));
+    feitas++;
+    motivo = null;
     let ok = false;
     let nenhum = false;
-    for (let i = 0; i < 45 && !ok && !nenhum; i++) {
+    let errosSeguidos = 0; // 3 leituras seguidas com a mensagem, para não confundir com um instante do carregamento
+    for (let i = 0; i < 45 && !ok && !nenhum && errosSeguidos < 3 && !cancelado(); i++) {
       await dormir(1000);
+      if (paginaBloqueada(await chrome.avaliar(endereco).catch(() => ""))) throw new ErroBloqueio(`${origem}>${destino}`);
       ok = await chrome.avaliar(temAba);
+      if (!ok) errosSeguidos = (await chrome.avaliar(erroDoGoogle).catch(() => false)) ? errosSeguidos + 1 : 0;
       if (!ok && i >= 3) nenhum = await chrome.avaliar(semVoos).catch(() => false); // dá 3 s para a página assentar antes de acreditar
     }
-    if (nenhum) { log(`${origem}>${destino}: o Google diz que não há voo nesta rota`); break; }
-    if (!ok || !(await chrome.avaliar(abrirSeletor))) { log(`${origem}>${destino}: tentativa ${t} sem resultados do Google`); continue; }
+    if (cancelado()) continue; // o começo da próxima volta registra o cancelamento
+    if (nenhum) { motivo = "sem_voos"; log(`${origem}>${destino}: o Google diz que não há voo nesta rota`); break; }
+    if (!ok && errosSeguidos >= 3) {
+      motivo = "erro_google";
+      log(`${origem}>${destino}: tentativa ${t}, o Google respondeu "Algo deu errado"`);
+      if (pararNoErro) break;
+      continue;
+    }
+    if (!ok || !(await chrome.avaliar(abrirSeletor))) { motivo = "sem_resultados"; log(`${origem}>${destino}: tentativa ${t} sem resultados do Google`); continue; }
     if (!(await chrome.avaliar(rotaConfere, origem, destino))) { log(`${origem}>${destino}: a página do Google não é desta rota, tentativa ${t} descartada`); continue; }
     let n = await esperarEstavel(chrome, 15000, 6); // primeira tela: os preços dos 2 primeiros meses demoram
-    for (let pag = 0; pag < 12; pag++) {
+    for (let pag = 0; pag < 12 && !cancelado(); pag++) {
       await lerTudo();
       if (!(await chrome.avaliar(avancar))) break;
       // Clicar os meses em sequência curta não funciona: o Google só carrega as janelas que ficam na tela.
@@ -164,5 +191,5 @@ export async function lerCalendario(chrome, origem, destino, { log = () => {}, t
     log(`${origem}>${destino}: tentativa ${t}, ${cobertura} dias com preço${vazios.length ? `, meses vazios: ${vazios.join(",")}` : ""}`);
     if (!completo && t > 1 && cobertura === antesDaTentativa) { log(`${origem}>${destino}: a releitura não trouxe dia novo, parando`); break; }
   }
-  return { dias, cobertura: Object.keys(dias).length, completo };
+  return { dias, cobertura: Object.keys(dias).length, completo, motivo, feitas };
 }

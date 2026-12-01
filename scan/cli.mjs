@@ -1,6 +1,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { abrirChrome, dormir } from "./chrome.mjs";
+import { abrirChrome } from "./chrome.mjs";
 import { lerCalendario } from "./calendario.mjs";
+import { varrerSalvas } from "./salvas.mjs";
 import { lerMenorPreco } from "./confirmar.mjs";
 import { etapa, postar } from "./enviar.mjs";
 import { melhoresPares } from "./pares.mjs";
@@ -72,22 +73,12 @@ async function salvas([origem]) {
   const chrome = await abrirChrome();
   let ok = 0;
   try {
-    for (const destino of destinos) {
-      if (destino === origem) continue;
-      for (const sentido of ["ida", "volta"]) {
-        try {
-          const [de, para] = sentido === "ida" ? [origem, destino] : [destino, origem];
-          const r = await lerCalendario(chrome, de, para, { log, tentativas: 2 });
-          if (r.cobertura >= 150) {
-            await postar("/api/varredura/resultado", { job, tipo: "calendario", origem, destino, sentido, dias: r.dias, cobertura: r.cobertura, leitura, lidoEm: agora() });
-            ok++;
-          } else log(`${de}>${para}: cobertura baixa (${r.cobertura}), mantém o dado anterior`);
-        } catch (e) { log(`${origem}/${destino} ${sentido}: ${e.message}`); }
-        await dormir(5000);
-      }
-    }
+    ok = await varrerSalvas({
+      origem, destinos, log,
+      ler: (de, para, opcoes) => lerCalendario(chrome, de, para, { log, ...opcoes }),
+      enviar: (destino, sentido, r) => postar("/api/varredura/resultado", { job, tipo: "calendario", origem, destino, sentido, dias: r.dias, cobertura: r.cobertura, leitura, lidoEm: agora() }),
+    });
   } finally { await chrome.fechar(); }
-  log(`salvas ${origem}: ${ok} leituras enviadas`);
   if (!ok) process.exit(1);
 }
 
