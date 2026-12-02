@@ -15,7 +15,7 @@ export const semPrecos = (r, de, para) => (r.motivo === "sem_voos" ? `sem_voos: 
 export const erroUtil = (caiu) => caiu.find((c) => c.reason.name === "ErroBloqueio")
   || caiu.find((c) => String(c.reason.message).startsWith("sem_voos"))
   || caiu.find((c) => !c.reason.cancelada) || caiu[0];
-const avisar =(job, nome, detalhe) => etapa(job, nome, detalhe).catch(() => {});
+const avisar = (job, nome, detalhe) => etapa(job, nome, detalhe).catch(() => {});
 
 async function lerPerna({ job, origem, destino, sentido, log, leitura, estado = { falhou: false } }) {
   const chrome = await abrirChrome();
