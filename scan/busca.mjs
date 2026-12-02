@@ -10,7 +10,12 @@ export const EXTRA_DIAS = 4; // a "sugestão" olha até margem + 4 dias além do
 const agora = () => new Date().toISOString();
 // O detalhe começa com "sem_voos" quando o Google disse que não há voo: o Worker guarda isso e não pede a rota de novo.
 export const semPrecos = (r, de, para) => (r.motivo === "sem_voos" ? `sem_voos: o Google não mostra voo de ${de} para ${para}` : `sem preços de ${de} para ${para}`);
-const avisar = (job, nome, detalhe) => etapa(job, nome, detalhe).catch(() => {});
+// Qual falha vai ao Worker: captcha primeiro, depois "sem voo" (a perna cancelada pode terminar sem preço e
+// com a mensagem genérica, e esconderia o motivo), depois qualquer uma que não foi só cancelada.
+export const erroUtil = (caiu) => caiu.find((c) => c.reason.name === "ErroBloqueio")
+  || caiu.find((c) => String(c.reason.message).startsWith("sem_voos"))
+  || caiu.find((c) => !c.reason.cancelada) || caiu[0];
+const avisar =(job, nome, detalhe) => etapa(job, nome, detalhe).catch(() => {});
 
 async function lerPerna({ job, origem, destino, sentido, log, leitura, estado = { falhou: false } }) {
   const chrome = await abrirChrome();
@@ -78,7 +83,7 @@ export async function buscar({ job, origem, destino, dias, margem, log, leitura 
   const caiu = [ida, volta].filter((x) => x.status === "rejected");
   if (caiu.length) {
     // a perna cancelada devolve o que já leu, e o erro útil é o da que não tem voo
-    const x = caiu.find((c) => c.reason.name === "ErroBloqueio") || caiu.find((c) => !c.reason.cancelada) || caiu[0];
+    const x = erroUtil(caiu);
     await avisar(job, "erro", x.reason.name === "ErroBloqueio" ? "google_bloqueou" : x.reason.message.slice(0, 190));
     throw x.reason;
   }

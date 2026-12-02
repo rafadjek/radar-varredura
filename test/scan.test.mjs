@@ -187,3 +187,15 @@ test("rota sem voo: o detalhe começa com sem_voos (o Worker guarda e não pede 
   assert.equal(semPrecos({ motivo: "erro_google" }, "SAO", "GVR"), "sem preços de SAO para GVR");
   assert.ok(semPrecos({ motivo: "sem_voos" }, "CGH,GRU,SJK,VCP", "GVR").length <= 190);
 });
+
+test("busca: a perna sem voo dá o motivo mesmo quando a outra, cancelada, terminou com 'sem preços'", async () => {
+  const { erroUtil } = await import("../scan/busca.mjs");
+  const falha = (message, extra = {}) => ({ status: "rejected", reason: Object.assign(new Error(message), extra) });
+  const ida = falha("sem preços de CGH,GRU para GVR");
+  const volta = falha("sem_voos: o Google não mostra voo de GVR para CGH,GRU");
+  assert.equal(erroUtil([ida, volta]), volta);
+  const bloqueio = falha("captcha", { name: "ErroBloqueio" });
+  bloqueio.reason.name = "ErroBloqueio";
+  assert.equal(erroUtil([volta, bloqueio]), bloqueio);
+  assert.equal(erroUtil([falha("x", { cancelada: true }), ida]), ida);
+});
