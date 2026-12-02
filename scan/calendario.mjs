@@ -51,6 +51,59 @@ function avancar() {
 export const DIAS_ESPERADOS = 330;
 const COBERTURA_MINIMA = 0.9;
 
+// O calendário chega pela rede: o seletor de datas pede `GetCalendarPicker` (61 dias no 1º pedido, depois 1 mês por
+// clique; ~0,15 s cada) e a resposta traz o preço exato de cada dia. Medido em 02/12/2026: esperar a tela entre cliques
+// gastava 51 s por sentido; esperando a resposta, cada mês leva ~1,3 s. A tela (aria-label) continua lida como reserva.
+const RE_CALENDARIO = /GetCalendarPicker/;
+
+// Resposta do RPC (formato batchexecute: ")]}'", tamanho, linha JSON...) -> { "AAAA-MM-DD": preço }. Formato
+// inesperado devolve {} (a leitura pela tela cobre).
+export function precosDoRpc(corpo) {
+  const dias = {};
+  for (const linha of String(corpo || "").split("\n")) {
+    if (!linha.startsWith('[["wrb.fr"')) continue;
+    let interno;
+    try { interno = JSON.parse(JSON.parse(linha)[0][2]); } catch { continue; }
+    for (const item of Array.isArray(interno?.[1]) ? interno[1] : []) {
+      const iso = item?.[0];
+      const preco = item?.[2]?.[0]?.[1];
+      if (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(iso) && Number.isInteger(preco) && preco > 0) dias[iso] = preco;
+    }
+  }
+  return dias;
+}
+
+// Liga o ouvinte de rede do navegador (só o de abrirChrome tem `ouvir`; a página falsa dos testes, não).
+// `respostas` conta quantas respostas do calendário chegaram, para a leitura clicar o próximo mês logo depois.
+async function ouvirCalendario(chrome, aoLer) {
+  if (typeof chrome.ouvir !== "function") return null;
+  const estado = { respostas: 0, pedidos: new Set() };
+  const desligar = chrome.ouvir(async (m) => {
+    const p = m.params || {};
+    if (m.method === "Network.requestWillBeSent" && RE_CALENDARIO.test(p.request?.url || "")) estado.pedidos.add(p.requestId);
+    else if ((m.method === "Network.loadingFinished" || m.method === "Network.loadingFailed") && estado.pedidos.delete(p.requestId)) {
+      if (m.method === "Network.loadingFinished") {
+        const r = await chrome.cmd("Network.getResponseBody", { requestId: p.requestId }).catch(() => null);
+        const corpo = r?.result?.base64Encoded ? Buffer.from(r.result.body, "base64").toString("utf8") : r?.result?.body;
+        aoLer(precosDoRpc(corpo));
+      }
+      estado.respostas++;
+    }
+  });
+  await chrome.cmd("Network.enable");
+  return { estado, desligar };
+}
+
+// Espera chegar uma resposta nova do calendário (depois de `antes`), até `limiteMs`. true = chegou.
+async function esperarResposta(rede, antes, limiteMs) {
+  const inicio = Date.now();
+  while (Date.now() - inicio < limiteMs) {
+    if (rede.estado.respostas > antes) return true;
+    await dormir(100);
+  }
+  return false;
+}
+
 export function urlSoIda(origem, destino, data) {
   const tfs = construirTfs({ origem, destino, ida: data, volta: "" });
   return `https://www.google.com/travel/flights?tfs=${encodeURIComponent(tfs)}&hl=pt-BR&gl=BR&curr=BRL`;
@@ -129,8 +182,11 @@ async function esperarEstavel(chrome, limiteMs = 8000, iguais = 4) {
 export async function lerCalendario(chrome, origem, destino, { log = () => {}, tentativas = 3, hoje = new Date(), cancelado = () => false, pararNoErro = false } = {}) {
   const base = new Date(hoje.getTime() + 30 * 86400000).toISOString().slice(0, 10);
   const desde = hoje.toISOString().slice(0, 10);
+  const ultimoDia = new Date(hoje.getTime() + (DIAS_ESPERADOS - 2) * 86400000).toISOString().slice(0, 10);
   const dias = {};
   const lerTudo = async () => { for (const [iso, p] of await chrome.avaliar(lerCelulas)) if (p !== null) dias[iso] = p; };
+  const rede = await ouvirCalendario(chrome, (lidos) => Object.assign(dias, lidos)).catch(() => null);
+  try {
   let completo = false;
   let motivo = null;
   let feitas = 0;
@@ -140,6 +196,7 @@ export async function lerCalendario(chrome, origem, destino, { log = () => {}, t
     // O Google estranha recargas seguidas; o erro é visto em segundos, então espera mais para não subir o ritmo.
     if (t > 1) await dormir(motivo === "erro_google" ? 60000 : 20000);
     if (cancelado()) { log(`${origem}>${destino}: leitura cancelada (a outra perna da busca falhou)`); break; }
+    const respostasAntes = rede ? rede.estado.respostas : 0; // o 1º pedido pode sair antes de o seletor abrir
     await chrome.navegar(urlSoIda(origem, destino, base));
     feitas++;
     motivo = null;
@@ -163,12 +220,21 @@ export async function lerCalendario(chrome, origem, destino, { log = () => {}, t
     }
     if (!ok || !(await chrome.avaliar(abrirSeletor))) { motivo = "sem_resultados"; log(`${origem}>${destino}: tentativa ${t} sem resultados do Google`); continue; }
     if (!(await chrome.avaliar(rotaConfere, origem, destino))) { log(`${origem}>${destino}: a página do Google não é desta rota, tentativa ${t} descartada`); continue; }
-    let n = await esperarEstavel(chrome, 15000, 6); // primeira tela: os preços dos 2 primeiros meses demoram
+    // Com a rede: espera a resposta de cada mês e clica o próximo logo depois. Sem resposta no prazo, cai na espera
+    // pela tela (o jeito antigo), que também cobre o fim do período (o Google para de responder depois de ~11 meses).
+    const comRede = rede && (await esperarResposta(rede, respostasAntes, 15000));
+    let n = comRede ? 0 : await esperarEstavel(chrome, 15000, 6); // primeira tela: os preços dos 2 primeiros meses demoram
     for (let pag = 0; pag < 12 && !cancelado(); pag++) {
       await lerTudo();
+      const antes = rede ? rede.estado.respostas : 0;
       if (!(await chrome.avaliar(avancar))) break;
       // Clicar os meses em sequência curta não funciona: o Google só carrega as janelas que ficam na tela.
-      n = await esperarMes(chrome, n);
+      if (comRede) {
+        if (!(await esperarResposta(rede, antes, 5000))) break;
+        await dormir(150);
+        if (Object.keys(dias).sort().at(-1) >= ultimoDia) break; // já chegou o último mês que o Google vende
+      }
+      else n = await esperarMes(chrome, n);
     }
     await lerTudo();
     // Reparo no mesmo calendário (sem recarregar o Google): volta ao início e reavança, pedindo de novo as janelas que faltam.
@@ -192,4 +258,5 @@ export async function lerCalendario(chrome, origem, destino, { log = () => {}, t
     if (!completo && t > 1 && cobertura === antesDaTentativa) { log(`${origem}>${destino}: a releitura não trouxe dia novo, parando`); break; }
   }
   return { dias, cobertura: Object.keys(dias).length, completo, motivo, feitas };
+  } finally { if (rede) rede.desligar(); }
 }

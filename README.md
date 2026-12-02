@@ -9,7 +9,8 @@ Não há chave de API paga. A varredura diária e a busca normal rodam nos execu
 - `.github/workflows/buscar.yml`: uma busca sob demanda (ida e volta em paralelo, depois confirma os 3 melhores pares).
 - `.github/workflows/confirmar.yml`: só confirma até 3 pares.
 - `.github/workflows/salvas.yml`: varre as rotas de `rotas.json` (disparado uma vez ao dia pelo Worker).
-- `scan/`: Chrome via CDP (`chrome.mjs`), calendário (`calendario.mjs`), preço confirmado (`confirmar.mjs`), envio ao Worker (`enviar.mjs`), escolha dos pares (`pares.mjs`), linha de comando (`cli.mjs`).
+- Varredura diária (`salvas.yml`, `rotas.json`): GRU, CGH e VCP. SAO saiu em 02/12/2026: o Worker monta o calendário de SAO com o menor preço do dia entre os três (medido: igual em 330 de 330 dias).
+- `scan/`: Chrome via CDP (`chrome.mjs`), calendário (`calendario.mjs`: lê a resposta `GetCalendarPicker` da rede e clica o próximo mês assim que ela chega, ~20 s por sentido; a tela fica de reserva), preço confirmado (`confirmar.mjs`), envio ao Worker (`enviar.mjs`), escolha dos pares (`pares.mjs`), linha de comando (`cli.mjs`).
 
 Teste local (Edge/Chrome instalado): `CHROME_BIN="caminho do msedge.exe" node scan/cli.mjs calendario teste GRU JDO ida saida.json` (sem `WORKER_URL`, só mostra o que enviaria). Testes: `node --test test/`.
 

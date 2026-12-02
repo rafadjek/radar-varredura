@@ -39,9 +39,11 @@ export async function abrirChrome({ porta = 20000 + Math.floor(Math.random() * 2
   await new Promise((r) => ws.addEventListener("open", r));
   let id = 0;
   const espera = new Map();
+  const ouvintes = new Set();
   ws.addEventListener("message", (m) => {
     const d = JSON.parse(m.data);
     if (d.id && espera.has(d.id)) { espera.get(d.id)(d); espera.delete(d.id); }
+    else if (d.method) for (const f of ouvintes) f(d);
   });
   const cmd = (method, params = {}) => new Promise((r) => { const i = ++id; espera.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   await cmd("Page.enable");
@@ -55,5 +57,7 @@ export async function abrirChrome({ porta = 20000 + Math.floor(Math.random() * 2
   const navegar = (url) => cmd("Page.navigate", { url });
   const recarregar = () => cmd("Page.reload");
   const fechar = async () => { try { ws.close(); } catch { /* já fechado */ } await encerrar(proc, perfil); };
-  return { avaliar, navegar, recarregar, fechar, cmd };
+  // Eventos do protocolo (ex.: Network.loadingFinished). Devolve a função que desliga o ouvinte.
+  const ouvir = (fn) => { ouvintes.add(fn); return () => ouvintes.delete(fn); };
+  return { avaliar, navegar, recarregar, fechar, cmd, ouvir };
 }

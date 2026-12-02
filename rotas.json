@@ -1,4 +1,4 @@
 {
-  "origens": ["SAO", "GRU", "CGH", "VCP"],
+  "origens": ["GRU", "CGH", "VCP"],
   "destinos": ["SSA", "REC", "FOR", "RIO", "BSB", "BHZ", "POA", "CWB", "FLN", "MCZ", "NAT", "BEL", "MAO", "SLZ", "JPA", "AJU", "VIX", "GYN"]
 }

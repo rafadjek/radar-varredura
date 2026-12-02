@@ -199,3 +199,12 @@ test("busca: a perna sem voo dá o motivo mesmo quando a outra, cancelada, termi
   assert.equal(erroUtil([volta, bloqueio]), bloqueio);
   assert.equal(erroUtil([falha("x", { cancelada: true }), ida]), ida);
 });
+
+test("calendário pela rede: lê o preço de cada dia da resposta GetCalendarPicker", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { precosDoRpc } = await import("../scan/calendario.mjs");
+  const corpo = readFileSync(new URL("./fixtures/calendario-rpc.txt", import.meta.url), "utf8");
+  assert.deepEqual(precosDoRpc(corpo), { "2027-02-01": 618, "2027-02-02": 478, "2027-02-03": 1077, "2027-02-04": 1436 });
+  assert.deepEqual(precosDoRpc("<html>erro</html>"), {});
+  assert.deepEqual(precosDoRpc(undefined), {});
+});

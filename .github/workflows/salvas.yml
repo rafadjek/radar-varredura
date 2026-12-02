@@ -2,7 +2,7 @@ name: salvas
 on:
   workflow_dispatch:
     inputs:
-      origens: { description: "origens em JSON (padrão: todas as de rotas.json)", required: false, default: '["SAO","GRU","CGH","VCP"]' }
+      origens: { description: "origens em JSON (padrão: todas as de rotas.json)", required: false, default: '["GRU","CGH","VCP"]' }
 
 permissions:
   contents: read
