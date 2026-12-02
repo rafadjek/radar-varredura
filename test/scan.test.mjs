@@ -180,3 +180,10 @@ test("validar.rota: de 1 a 6 aeroportos de 3 letras maiúsculas", () => {
   assert.throws(() => validarMulti.rota("AAA,BBB,CCC,DDD,EEE,FFF,GGG"), /rota/);
   assert.throws(() => validarMulti.rota("GRU;rm"), /rota/);
 });
+
+test("rota sem voo: o detalhe começa com sem_voos (o Worker guarda e não pede de novo); outros motivos seguem genéricos", async () => {
+  const { semPrecos } = await import("../scan/busca.mjs");
+  assert.match(semPrecos({ motivo: "sem_voos" }, "SAO", "GVR"), /^sem_voos: .*SAO para GVR/);
+  assert.equal(semPrecos({ motivo: "erro_google" }, "SAO", "GVR"), "sem preços de SAO para GVR");
+  assert.ok(semPrecos({ motivo: "sem_voos" }, "CGH,GRU,SJK,VCP", "GVR").length <= 190);
+});

@@ -8,6 +8,8 @@ import { etapa, postar } from "./enviar.mjs";
 export const EXTRA_DIAS = 4; // a "sugestão" olha até margem + 4 dias além do pedido
 
 const agora = () => new Date().toISOString();
+// O detalhe começa com "sem_voos" quando o Google disse que não há voo: o Worker guarda isso e não pede a rota de novo.
+export const semPrecos = (r, de, para) => (r.motivo === "sem_voos" ? `sem_voos: o Google não mostra voo de ${de} para ${para}` : `sem preços de ${de} para ${para}`);
 const avisar = (job, nome, detalhe) => etapa(job, nome, detalhe).catch(() => {});
 
 async function lerPerna({ job, origem, destino, sentido, log, leitura, estado = { falhou: false } }) {
@@ -16,7 +18,7 @@ async function lerPerna({ job, origem, destino, sentido, log, leitura, estado = 
     const [de, para] = sentido === "ida" ? [origem, destino] : [destino, origem];
     const r = await lerCalendario(chrome, de, para, { log, cancelado: () => estado.falhou })
       .catch((e) => { estado.falhou = true; throw e; }); // captcha ou navegador caído: a outra perna também para
-    if (!r.cobertura) { estado.falhou = true; throw new Error(`sem preços de ${de} para ${para}`); } // sem uma perna não há ida e volta: a outra para de ler
+    if (!r.cobertura) { estado.falhou = true; throw new Error(semPrecos(r, de, para)); } // sem uma perna não há ida e volta: a outra para de ler
     if (estado.falhou) { const e = new Error("leitura cancelada: a outra perna não tem voo"); e.cancelada = true; throw e; } // calendário pela metade não vai ao Worker
     await postar("/api/varredura/resultado", { job, tipo: "calendario", origem, destino, sentido, dias: r.dias, cobertura: r.cobertura, leitura, lidoEm: agora() });
     log(`${sentido} enviado: ${r.cobertura} dias${r.completo ? "" : " (cobertura incompleta)"}`);

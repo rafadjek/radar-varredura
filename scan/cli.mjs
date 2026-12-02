@@ -5,7 +5,7 @@ import { varrerSalvas } from "./salvas.mjs";
 import { lerMenorPreco } from "./confirmar.mjs";
 import { etapa, postar } from "./enviar.mjs";
 import { melhoresPares } from "./pares.mjs";
-import { buscar as buscarTudo, confirmarEmParalelo } from "./busca.mjs";
+import { buscar as buscarTudo, confirmarEmParalelo, semPrecos } from "./busca.mjs";
 import { verificar as verificarJanela } from "./verificar.mjs";
 import { agente as rodarAgente } from "./agente.mjs";
 import * as v from "./validar.mjs";
@@ -27,7 +27,7 @@ async function calendario([job, origem, destino, sentido, arquivo]) {
   try {
     const [de, para] = sentido === "ida" ? [origem, destino] : [destino, origem];
     const r = await lerCalendario(chrome, de, para, { log });
-    if (!r.cobertura) { await etapa(job, "erro", `sem preços de ${de} para ${para}`).catch(() => {}); throw new Error("sem preços do Google"); }
+    if (!r.cobertura) { await etapa(job, "erro", semPrecos(r, de, para)).catch(() => {}); throw new Error("sem preços do Google"); }
     if (arquivo) writeFileSync(arquivo, JSON.stringify({ origem, destino, sentido, dias: r.dias }));
     await postar("/api/varredura/resultado", { job, tipo: "calendario", origem, destino, sentido, dias: r.dias, cobertura: r.cobertura, leitura, lidoEm: agora() });
     log(`${sentido} enviado: ${r.cobertura} dias${r.completo ? "" : " (cobertura incompleta)"}`);
