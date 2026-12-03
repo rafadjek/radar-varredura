@@ -68,7 +68,10 @@ async function confirmar([job, origem, destino, ida, volta]) {
 // salvas <origem>: varre os dois sentidos de cada destino de rotas.json; só envia leitura razoável
 async function salvas([origem]) {
   v.iata(origem, "origem");
-  const { destinos } = JSON.parse(readFileSync(new URL("../rotas.json", import.meta.url), "utf8"));
+  const todos = JSON.parse(readFileSync(new URL("../rotas.json", import.meta.url), "utf8")).destinos;
+  // DESTINOS (opcional): reler só o que falhou na rodada; só vale destino que já está em rotas.json
+  const pedidos = (process.env.DESTINOS || "").split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
+  const destinos = pedidos.length ? todos.filter((d) => pedidos.includes(d)) : todos;
   const job = `salvas-${new Date().toISOString().slice(0, 10)}`;
   const chrome = await abrirChrome();
   let ok = 0;

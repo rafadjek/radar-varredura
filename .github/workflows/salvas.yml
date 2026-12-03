@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       origens: { description: "origens em JSON (padrão: todas as de rotas.json)", required: false, default: '["GRU","CGH","VCP"]' }
+      destinos: { description: "só estes destinos, separados por vírgula (vazio = todos de rotas.json; para reler o que falhou)", required: false, default: "" }
 
 permissions:
   contents: read
@@ -10,7 +11,7 @@ permissions:
 # Roda no executor hospedado do GitHub (desde 2026-11-27; antes ficava no PC do Rafael). Uma origem por vez, para ler
 # o Google devagar; a rodada mais nova cancela a anterior para não acumular dias.
 concurrency:
-  group: salvas-${{ inputs.origens }}
+  group: salvas-${{ inputs.origens }}-${{ inputs.destinos }}
   cancel-in-progress: true
 
 jobs:
@@ -40,4 +41,5 @@ jobs:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
           ORIGEM: ${{ matrix.origem }}
+          DESTINOS: ${{ inputs.destinos }}
         run: node scan/cli.mjs salvas "$ORIGEM"
