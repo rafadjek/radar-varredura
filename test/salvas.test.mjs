@@ -47,18 +47,29 @@ test("salvas: uma leitura boa zera a contagem de erros", async () => {
   assert.equal(await x.r, 20);
 });
 
-test("salvas: quem já gastou dois acessos não volta para a fila", async () => {
-  const x = rodar(1, (n) => (n === 1 ? { ...erro, feitas: 2 } : boa));
-  assert.equal(await x.r, 1);
-  assert.equal(x.acessos.length, 2);
+test("salvas: trecho que leu parte e tomou o erro também volta para a fila (SSA>GRU em 03/12)", async () => {
+  const x = rodar(1, (n) => (n === 1 ? { ...erro, cobertura: 88, feitas: 2 } : boa));
+  assert.equal(await x.r, 2);
+  assert.deepEqual(x.acessos.map((a) => a.rota), ["SAO>DAX", "DAX>SAO", "SAO>DAX"]);
+});
+
+test("salvas: recusado de novo ganha uma terceira volta; depois dela desiste", async () => {
+  const x = rodar(1, (n) => (n <= 3 && n !== 2 ? erro : boa)); // SAO>DAX recusa na 1a e na 2a, passa na 3a
+  assert.equal(await x.r, 2);
+  assert.deepEqual(x.acessos.map((a) => a.rota), ["SAO>DAX", "DAX>SAO", "SAO>DAX", "SAO>DAX"]);
+  assert.equal(x.pausas.filter((p) => p === 600000).length, 2);
+  const y = rodar(1, (n) => (n === 2 ? boa : erro)); // recusa sempre: 3 acessos e para
+  assert.equal(await y.r, 1);
+  assert.equal(y.acessos.length, 4);
 });
 
 test("salvas: a contagem de erros continua da primeira para a segunda passada", async () => {
   // 6 leituras: 1 boa, 5 erros. A segunda passada chega ao 6o erro no primeiro acesso, faz uma pausa longa e segue.
   const x = rodar(3, (n) => (n === 1 ? boa : erro));
   assert.equal(await x.r, 1);
-  assert.equal(x.acessos.length, 11);
-  assert.equal(x.pausas.filter((p) => p === 600000).length, 2); // entre as passadas e no 6o erro
+  // 2a volta: 6o erro no primeiro acesso (pausa longa), mais 4; 3a volta: 11o e 12o erros e para a origem
+  assert.equal(x.acessos.length, 13);
+  assert.equal(x.pausas.filter((p) => p === 600000).length, 3); // antes de cada volta e no 6o erro
 });
 
 test("calendário: cancelado no meio da espera para sem novo acesso", async () => {

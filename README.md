@@ -23,7 +23,7 @@ Ler o Google Voos por navegador automatizado é de uso pessoal e volume baixo; s
 - O perfil temporário do navegador é apagado ao fechar.
 
 ## Rotas salvas e erros do Google (2026-11-30)
-- `scan/salvas.mjs`: quando o Google responde "Algo deu errado", o trecho vai para o fim da fila e recebe mais 1 acesso (máximo de 2 por trecho). Espera 60 s após cada erro; 6 seguidos = pausa de 10 min; 12 seguidos = para a origem. Uma leitura sem esse erro zera a contagem.
+- `scan/salvas.mjs`: quando o Google responde "Algo deu errado", o trecho vai para o fim da fila e ganha até 2 voltas, cada uma depois de 10 min (desde 03/12/2026; com 1 volta só GRU ficou em 30/36). Trecho que leu só parte antes do erro também volta. Espera 60 s após cada erro; 6 seguidos = pausa de 10 min; 12 seguidos = para a origem. Uma leitura sem esse erro zera a contagem.
 - Captcha (`ErroBloqueio`) para na hora. Sem troca de IP, de máquina ou disfarce. O que não foi lido mantém o dado anterior.
 - Menos de 80% dos trechos atualizados gera um alerta na execução do GitHub (se a origem não parar por captcha); nenhum atualizado = execução com erro.
 - Na busca sob demanda, a espera depois desse erro é de 60 s. Se uma perna falha, a outra para.

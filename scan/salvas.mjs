@@ -6,28 +6,32 @@ export const ERROS_PARA_PAUSAR = 6;
 const PAUSA_NORMAL = 5000;
 const PAUSA_APOS_ERRO = 60000; // o erro agora é visto em segundos: sem esta pausa, o ritmo de acessos subiria nas falhas
 const PAUSA_LONGA = 10 * 60000;
+export const PASSADAS = 3; // a completa + 2 voltas só com os trechos que o Google recusou
 
 // Varre os dois sentidos de cada destino e devolve quantas leituras foram enviadas.
-// "Algo deu errado" costuma vir em sequência: o trecho vai para o fim da fila e é lido mais uma vez (no máximo 2
-// acessos por trecho, como antes). 6 erros seguidos = pausa de 10 min; mais 6 sem nenhuma leitura no meio = para a
-// origem. Captcha (ErroBloqueio) para na hora. O que não foi lido mantém o dado anterior no Worker.
+// "Algo deu errado" costuma vir em rajadas: o trecho vai para o fim da fila e ganha até 2 voltas, cada uma depois de
+// 10 min (com 1 volta só, em 03/12/2026 GRU ficou em 30/36; a maior parte das recusas passa na volta seguinte).
+// Trecho que leu parte e tomou o erro também volta (SSA>GRU com 88 dias em 03/12). 6 erros seguidos = pausa de 10 min;
+// mais 6 sem nenhuma leitura no meio = para a origem. Captcha (ErroBloqueio) para na hora. O que não foi lido mantém o
+// dado anterior no Worker.
 export async function varrerSalvas({ origem, destinos, ler, enviar, log = () => {}, esperar = dormir }) {
   const trechos = destinos.filter((d) => d !== origem).flatMap((destino) => ["ida", "volta"].map((sentido) => ({ destino, sentido })));
-  const adiados = [];
+  let adiados = [];
   let ok = 0;
   let seguidos = 0;
 
   // Devolve false quando a origem deve parar (erros demais mesmo depois da pausa).
-  async function passada(fila, segunda) {
+  async function passada(fila, volta) {
+    const ultima = volta === PASSADAS - 1;
     for (const [i, trecho] of fila.entries()) {
       const { destino, sentido } = trecho;
       const [de, para] = sentido === "ida" ? [origem, destino] : [destino, origem];
       let erro = false;
       try {
-        const r = await ler(de, para, { tentativas: segunda ? 1 : 2, pararNoErro: true });
+        const r = await ler(de, para, { tentativas: volta ? 1 : 2, pararNoErro: true });
         erro = r.motivo === "erro_google";
         if (r.cobertura >= COBERTURA_PARA_ENVIAR) { await enviar(destino, sentido, r); ok++; }
-        else if (erro && !segunda && r.feitas === 1) { adiados.push(trecho); log(`${de}>${para}: fica para o fim da fila`); }
+        else if (erro && !ultima) { adiados.push(trecho); log(`${de}>${para}: fica para o fim da fila`); }
         else log(`${de}>${para}: cobertura baixa (${r.cobertura}), mantém o dado anterior`);
       } catch (e) {
         if (e instanceof ErroBloqueio) { log(`${de}>${para}: ${e.message}, parando; ${ok} leituras enviadas`); throw e; }
@@ -45,10 +49,12 @@ export async function varrerSalvas({ origem, destinos, ler, enviar, log = () => 
     return true;
   }
 
-  if ((await passada(trechos, false)) && adiados.length) {
-    log(`segunda passada: ${adiados.length} trechos, depois de 10 min`);
-    await esperar(PAUSA_LONGA);
-    await passada(adiados, true);
+  let fila = trechos;
+  for (let volta = 0; volta < PASSADAS && fila.length; volta++) {
+    if (volta) { log(`volta ${volta}: ${fila.length} trechos, depois de 10 min`); await esperar(PAUSA_LONGA); }
+    adiados = [];
+    if (!(await passada(fila, volta))) break;
+    fila = adiados;
   }
   log(`salvas ${origem}: ${ok} leituras enviadas de ${trechos.length}`);
   // Alerta visível na página da execução: sem ele, uma origem pela metade parece normal (verde).
