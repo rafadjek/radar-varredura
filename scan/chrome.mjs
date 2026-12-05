@@ -12,6 +12,8 @@ export async function encerrar(proc, perfil) {
     const saiu = new Promise((r) => proc.once("exit", r));
     proc.kill();
     await Promise.race([saiu, dormir(3000)]);
+    // Navegador travado ignora o pedido educado e ficava vivo (sobrou como processo órfão nos jobs de 05/12/2026).
+    if (proc.exitCode === null && proc.signalCode === null) { proc.kill("SIGKILL"); await Promise.race([saiu, dormir(2000)]); }
   }
   for (let i = 0; i < 8; i++) {
     try { rmSync(perfil, { recursive: true, force: true }); return true; } catch { await dormir(400); }

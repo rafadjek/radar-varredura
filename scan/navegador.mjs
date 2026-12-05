@@ -20,7 +20,14 @@ export const paginaBloqueada = (href) => /\/sorry\/|consent\.google\.|recaptcha/
 // único sinal seguro de que nenhuma oferta de agência vai mais mudar o preço (F3.0: 19 de 19).
 const RE_RESULTADOS = /GetShoppingResults/;
 
-export async function abrirNavegador({ porta = 20000 + Math.floor(Math.random() * 20000), bin = process.env.CHROME_BIN || "google-chrome", bloquearMidia = true } = {}) {
+// Nas máquinas do GitHub o Edge frio às vezes passa de 30 s para abrir a porta de depuração: 3 confirmações caíram
+// com "navegador não subiu" em 04 e 05/12/2026, com o processo ainda vivo. Espera até 60 s e, se não vier, mata e
+// sobe outro (uma vez).
+const ESPERA_SUBIR_MS = 60000;
+const sortearPorta = () => 20000 + Math.floor(Math.random() * 20000);
+
+// Sobe um navegador e espera a porta de depuração responder. Para logo se o binário não existe.
+export async function subirNavegador({ bin, porta, esperaMs = ESPERA_SUBIR_MS }) {
   const perfil = mkdtempSync(join(tmpdir(), "perfil-"));
   const proc = spawn(bin, [
     "--headless=new", `--remote-debugging-port=${porta}`, `--user-data-dir=${perfil}`, "--no-sandbox", "--disable-gpu",
@@ -30,12 +37,37 @@ export async function abrirNavegador({ porta = 20000 + Math.floor(Math.random() 
 
   let erroSpawn = null;
   proc.on("error", (e) => { erroSpawn = e; }); // binário inexistente: sem isso o processo inteiro cairia
+  const prazo = Date.now() + esperaMs;
   let wsUrl;
-  for (let i = 0; i < 120 && !wsUrl && !erroSpawn; i++) {
+  while (!wsUrl && !erroSpawn && Date.now() < prazo) {
     await dormir(250);
-    try { wsUrl = (await (await fetch(`http://127.0.0.1:${porta}/json/version`)).json()).webSocketDebuggerUrl; } catch { /* subindo */ }
+    try { wsUrl = (await (await fetch(`http://127.0.0.1:${porta}/json/version`, { signal: AbortSignal.timeout(5000) })).json()).webSocketDebuggerUrl; } catch { /* subindo */ }
   }
-  if (!wsUrl) { await encerrar(proc, perfil); throw new Error(`navegador não subiu${erroSpawn ? `: ${erroSpawn.message}` : ""}`); }
+  if (wsUrl) return { proc, perfil, wsUrl };
+  await encerrar(proc, perfil);
+  const erro = new Error(`navegador não subiu${erroSpawn ? `: ${erroSpawn.message}` : ""}`);
+  erro.semBinario = !!erroSpawn; // tentar de novo não resolve
+  throw erro;
+}
+
+// Até `tentativas` navegadores, cada um com porta e perfil novos. Registra quando demorou ou precisou repetir.
+export async function subirComRepeticao({ bin, porta, tentativas = 2, esperaMs = ESPERA_SUBIR_MS, subir = subirNavegador, avisar = (t) => console.error(t) }) {
+  for (let t = 1; ; t++) {
+    const inicio = Date.now();
+    const seg = () => Math.round((Date.now() - inicio) / 1000);
+    try {
+      const r = await subir({ bin, porta: porta ?? sortearPorta(), esperaMs });
+      if (t > 1 || seg() >= 10) avisar(`navegador subiu em ${seg()} s (tentativa ${t})`);
+      return r;
+    } catch (e) {
+      if (t >= tentativas || e.semBinario) throw e;
+      avisar(`navegador não subiu em ${seg()} s; tentando de novo`);
+    }
+  }
+}
+
+export async function abrirNavegador({ porta, bin = process.env.CHROME_BIN || "google-chrome", bloquearMidia = true } = {}) {
+  const { proc, perfil, wsUrl } = await subirComRepeticao({ bin, porta });
 
   const ws = new WebSocket(wsUrl);
   try {
