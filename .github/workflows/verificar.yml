@@ -23,6 +23,11 @@ jobs:
       ORIGEM: ${{ inputs.origem }}
       DESTINO: ${{ inputs.destino }}
     steps:
+      # O disco da máquina nova do GitHub vem frio: o Edge lia os próprios arquivos aos pedaços e levava de 2 a 47 s
+      # para abrir (diag-edge, 06/12/2026). Lidos em paralelo enquanto o job se prepara, fica pronto aos ~10 s do início.
+      - if: runner.environment == 'github-hosted'
+        shell: bash
+        run: (cd /opt/microsoft/msedge 2>/dev/null && ls -S | head -40 | xargs -P 8 -I{} cat {} > /dev/null 2>&1 &) || true
       - uses: actions/checkout@v4
       - if: runner.environment == 'github-hosted'
         uses: actions/setup-node@v4
