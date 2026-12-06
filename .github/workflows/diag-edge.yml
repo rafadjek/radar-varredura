@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       ordem: { description: "variantes separadas por vírgula (vazio = todas, duas voltas)", required: false, default: "" }
-      ler: { description: "sim = mede a leitura dos arquivos do Edge antes de abrir", required: false, default: "nao" }
+      ler: { description: "sim = mede a leitura dos arquivos do Edge antes de abrir; fontes = mede o índice de fontes", required: false, default: "nao" }
 
 permissions:
   contents: read
@@ -20,6 +20,8 @@ jobs:
       - shell: bash
         run: |
           du -sh /opt/microsoft/msedge; df -h / | tail -1
+          ls ~/.cache/fontconfig 2>/dev/null | wc -l; ls /var/cache/fontconfig 2>/dev/null | wc -l
+          if [ "${{ inputs.ler }}" = "fontes" ]; then time (fc-list | wc -l); time (fc-list | wc -l); fi
           if [ "${{ inputs.ler }}" = "sim" ]; then time (find /opt/microsoft/msedge -type f -print0 | xargs -0 cat > /dev/null); fi
           echo "DBUS=$DBUS_SESSION_BUS_ADDRESS"; nproc; free -m | head -2
       - shell: bash
