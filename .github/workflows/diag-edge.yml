@@ -17,6 +17,8 @@ jobs:
   diag:
     runs-on: ${{ inputs.imagem }}
     timeout-minutes: 15
+    env:
+      CHROME_BIN: microsoft-edge   # a imagem do GitHub já traz CHROME_BIN=/usr/bin/google-chrome
     steps:
       - if: inputs.aquecer == 'sim'
         shell: bash
