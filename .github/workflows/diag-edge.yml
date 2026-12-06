@@ -5,6 +5,7 @@ on:
       ordem: { description: "variantes separadas por vírgula (vazio = todas, duas voltas)", required: false, default: "" }
       imagem: { description: "imagem do executor", required: false, default: "ubuntu-latest" }
       aquecer: { description: "sim = liga o Edge em segundo plano antes do checkout", required: false, default: "nao" }
+      esperar: { description: "segundos parados antes de abrir o Edge", required: false, default: "0" }
       ler: { description: "sim = mede a leitura dos arquivos do Edge antes de abrir; fontes = mede o índice de fontes", required: false, default: "nao" }
 
 permissions:
@@ -36,4 +37,6 @@ jobs:
           if [ "${{ inputs.ler }}" = "sim" ]; then time (find /opt/microsoft/msedge -type f -print0 | xargs -0 cat > /dev/null); fi
           echo "DBUS=$DBUS_SESSION_BUS_ADDRESS"; nproc; free -m | head -2
       - shell: bash
-        run: node scan/diag-edge.mjs ${{ inputs.ordem }}
+        run: |
+          sleep ${{ inputs.esperar }}; uptime; cat /proc/pressure/io 2>/dev/null | head -1 || true
+          node scan/diag-edge.mjs ${{ inputs.ordem }}
