@@ -41,7 +41,7 @@ jobs:
       - shell: bash
         run: |
           sleep ${{ inputs.esperar }}; uptime; cat /proc/pressure/io 2>/dev/null | head -1 || true
-          STRACE=${{ inputs.strace }} node scan/diag-edge.mjs ${{ inputs.ordem }}
+          STRACE=${{ inputs.strace }} timeout 200 node scan/diag-edge.mjs ${{ inputs.ordem }} || true; pkill -9 strace || true; pkill -9 -f msedge || true
           if [ -f /tmp/st.txt ]; then
             echo "linhas: $(wc -l < /tmp/st.txt)"; head -1 /tmp/st.txt
             echo "--- chamadas mais lentas"; grep -oE '<[0-9.]+>$' /tmp/st.txt >/dev/null && awk -F'<' '{d=$NF; sub(/>.*/,"",d); if (d+0 > 0.5) print d, substr($0,1,230)}' /tmp/st.txt | sort -rn | head -40
