@@ -1,0 +1,25 @@
+name: diag-edge
+on:
+  workflow_dispatch:
+    inputs:
+      ordem: { description: "variantes separadas por vírgula (vazio = todas, duas voltas)", required: false, default: "" }
+
+permissions:
+  contents: read
+
+# Só liga e desliga o Edge (about:blank), sem abrir o Google: mede por que ele demora a abrir (44 s em 05/12/2026).
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - shell: bash
+        run: |
+          command -v microsoft-edge && readlink -f "$(command -v microsoft-edge)" || echo "Edge não instalado na imagem"
+          time microsoft-edge --version || true
+          echo "DBUS=$DBUS_SESSION_BUS_ADDRESS"; nproc; free -m | head -2
+      - shell: bash
+        run: node scan/diag-edge.mjs ${{ inputs.ordem }}
