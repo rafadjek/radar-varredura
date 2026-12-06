@@ -21,7 +21,9 @@ async function medir(nome) {
   const perfil = mkdtempSync(join(tmpdir(), "perfil-"));
   const porta = 20000 + Math.floor(Math.random() * 20000);
   const t0 = Date.now();
-  const proc = spawn(BIN, [...BASE, ...v.flags, `--remote-debugging-port=${porta}`, `--user-data-dir=${perfil}`, "about:blank"],
+  const rastrear = process.env.STRACE === "1" && !medir.rastreado; medir.rastreado ||= rastrear;
+  const pre = rastrear ? ["strace", ["-f", "-tt", "-T", "-e", "trace=execve,openat,connect,poll,ppoll,futex,wait4,read,recvmsg,sendto,clone3,mmap", "-o", "/tmp/st.txt", BIN]] : [BIN, []];
+  const proc = spawn(pre[0], [...pre[1], ...BASE, ...v.flags, `--remote-debugging-port=${porta}`, `--user-data-dir=${perfil}`, "about:blank"],
     { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, ...v.env } });
   const linhas = [];
   proc.stderr.on("data", (b) => { for (const l of String(b).split("\n")) if (l.trim()) linhas.push(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${l.slice(0, 220)}`); });
