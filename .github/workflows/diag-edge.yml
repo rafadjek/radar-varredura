@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           # Lê os arquivos que o Edge usa para abrir, em paralelo e em segundo plano, enquanto o job se prepara.
-          (cd /opt/microsoft/msedge 2>/dev/null && ls -S | head -40 | xargs -P 8 -I{} cat {} > /dev/null 2>&1 &) || true
+          (cd /opt/microsoft/msedge 2>/dev/null && ls -S | head -40 | xargs -P 8 -I{} cat {}) > /dev/null 2>&1 &
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
