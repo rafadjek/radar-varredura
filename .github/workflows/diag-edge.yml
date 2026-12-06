@@ -23,6 +23,11 @@ jobs:
       - if: inputs.aquecer == 'sim'
         shell: bash
         run: command -v microsoft-edge >/dev/null && (timeout 90 microsoft-edge --headless=new --no-sandbox --disable-gpu --user-data-dir="$(mktemp -d)" --dump-dom about:blank >/dev/null 2>&1 &) || true
+      - if: inputs.aquecer == 'disco'
+        shell: bash
+        run: |
+          # Lê os arquivos que o Edge usa para abrir, em paralelo e em segundo plano, enquanto o job se prepara.
+          (cd /opt/microsoft/msedge 2>/dev/null && ls -S | head -40 | xargs -P 8 -I{} cat {} > /dev/null 2>&1 &) || true
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
@@ -35,7 +40,7 @@ jobs:
           }
           grep PRETTY /etc/os-release
           command -v strace || sudo apt-get install -y -qq strace >/dev/null
-          du -sh /opt/microsoft/msedge; df -h / | tail -1
+          ls -lS /opt/microsoft/msedge | head -12; du -sh /opt/microsoft/msedge; df -h / | tail -1
           echo "cache usuario: $(ls ~/.cache/fontconfig 2>/dev/null | wc -l || true) sistema: $(ls /var/cache/fontconfig 2>/dev/null | wc -l || true)"; command -v fc-list || echo "sem fc-list"
           if [ "${{ inputs.ler }}" = "fontes" ]; then time (fc-list | wc -l || true); time (fc-list | wc -l || true); fi
           if [ "${{ inputs.ler }}" = "sim" ]; then time (find /opt/microsoft/msedge -type f -print0 | xargs -0 cat > /dev/null); fi
