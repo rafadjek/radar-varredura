@@ -32,6 +32,7 @@ jobs:
         shell: bash
         run: (cd /opt/microsoft/msedge 2>/dev/null && ls -S | head -40 | xargs -P 8 -I{} cat {}) > /dev/null 2>&1 &
       - uses: actions/checkout@v4
+        with: { persist-credentials: false } # o token agora pode disparar execuções: não fica no .git
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - shell: bash
