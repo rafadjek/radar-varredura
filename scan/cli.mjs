@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { abrirChrome } from "./chrome.mjs";
 import { lerCalendario } from "./calendario.mjs";
-import { varrerSalvas } from "./salvas.mjs";
+import { varrerSalvas, destinosParaReler } from "./salvas.mjs";
 import { lerMenorPreco } from "./confirmar.mjs";
 import { etapa, postar } from "./enviar.mjs";
 import { melhoresPares } from "./pares.mjs";
@@ -75,13 +75,25 @@ async function salvas([origem]) {
   const job = `salvas-${new Date().toISOString().slice(0, 10)}`;
   const chrome = await abrirChrome();
   let ok = 0;
+  let falha = null;
+  const enviados = [];
   try {
     ok = await varrerSalvas({
       origem, destinos, log,
       ler: (de, para, opcoes) => lerCalendario(chrome, de, para, { log, ...opcoes }),
-      enviar: (destino, sentido, r) => postar("/api/varredura/resultado", { job, tipo: "calendario", origem, destino, sentido, dias: r.dias, cobertura: r.cobertura, leitura, lidoEm: agora() }),
+      enviar: async (destino, sentido, r) => {
+        await postar("/api/varredura/resultado", { job, tipo: "calendario", origem, destino, sentido, dias: r.dias, cobertura: r.cobertura, leitura, lidoEm: agora() });
+        enviados.push(`${destino}/${sentido}`);
+      },
     });
-  } finally { await chrome.fechar(); }
+  } catch (e) { falha = e; } finally { await chrome.fechar(); }
+  // RELER_ARQ (salvas.yml): o último passo do workflow pede uma rodada nova desta origem, numa máquina nova.
+  const reler = destinosParaReler({ origem, destinos, enviados });
+  if (reler.length && process.env.RELER_ARQ) {
+    writeFileSync(process.env.RELER_ARQ, reler.join(","));
+    log(`${origem}: o Google recusou esta máquina; ${reler.length} destinos ficam para uma máquina nova`);
+  }
+  if (falha) throw falha;
   if (!ok) process.exit(1);
 }
 

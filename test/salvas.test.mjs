@@ -112,3 +112,13 @@ test("calendário: captcha vira ErroBloqueio no primeiro acesso", async () => {
   await assert.rejects(lerCalendario(p, "GRU", "SSA"), ErroBloqueio);
   assert.equal(p.acessos, 1);
 });
+
+test("salvas: máquina recusada (menos da metade lida) pede os destinos sem leitura numa máquina nova", async () => {
+  const { destinosParaReler } = await import("../scan/salvas.mjs");
+  const destinos = ["GRU", "SSA", "REC", "FOR", "BSB"];
+  // 1 de 8 trechos lido: SSA tem só a ida, os outros nada
+  assert.deepEqual(destinosParaReler({ origem: "GRU", destinos, enviados: ["SSA/ida"] }), ["SSA", "REC", "FOR", "BSB"]);
+  // metade lida = as voltas da própria rodada bastam
+  assert.deepEqual(destinosParaReler({ origem: "GRU", destinos, enviados: ["SSA/ida", "SSA/volta", "REC/ida", "REC/volta"] }), []);
+  assert.deepEqual(destinosParaReler({ origem: "GRU", destinos: ["GRU"], enviados: [] }), []);
+});

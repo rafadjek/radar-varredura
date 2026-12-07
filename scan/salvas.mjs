@@ -8,6 +8,16 @@ const PAUSA_APOS_ERRO = 60000; // o erro agora é visto em segundos: sem esta pa
 const PAUSA_LONGA = 10 * 60000;
 export const PASSADAS = 3; // a completa + 2 voltas só com os trechos que o Google recusou
 
+// Destinos que valem uma rodada nova numa máquina nova: só quando o Google recusou a máquina (menos da metade dos
+// trechos lidos; GRU leu 0/36 em 05/12/2026 e 1/36 em 07/12, e a releitura em outra máquina leu 36 e 33). Poucas falhas
+// ficam para as voltas da própria rodada. Devolve os destinos com algum sentido sem leitura ([] = não precisa).
+export function destinosParaReler({ origem, destinos, enviados }) {
+  const alvo = destinos.filter((d) => d !== origem);
+  if (!alvo.length || enviados.length >= alvo.length) return [];
+  const lidos = new Set(enviados);
+  return alvo.filter((d) => !lidos.has(`${d}/ida`) || !lidos.has(`${d}/volta`));
+}
+
 // Varre os dois sentidos de cada destino e devolve quantas leituras foram enviadas.
 // "Algo deu errado" costuma vir em rajadas: o trecho vai para o fim da fila e ganha até 2 voltas, cada uma depois de
 // 10 min (com 1 volta só, em 03/12/2026 GRU ficou em 30/36; a maior parte das recusas passa na volta seguinte).

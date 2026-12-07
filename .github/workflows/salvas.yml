@@ -4,9 +4,11 @@ on:
     inputs:
       origens: { description: "origens em JSON (padrão: todas as de rotas.json)", required: false, default: '["GRU","CGH","VCP"]' }
       destinos: { description: "só estes destinos, separados por vírgula (vazio = todos de rotas.json; para reler o que falhou)", required: false, default: "" }
+      repeticao: { description: "uso interno: 1 = já é a rodada repetida numa máquina nova (não repete de novo)", required: false, default: "0" }
 
 permissions:
   contents: read
+  actions: write # o último passo dispara a rodada repetida
 
 # Roda no executor hospedado do GitHub (desde 2026-11-27; antes ficava no PC do Rafael). Uma origem por vez, para ler
 # o Google devagar; a rodada mais nova cancela a anterior para não acumular dias.
@@ -47,4 +49,17 @@ jobs:
           INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
           ORIGEM: ${{ matrix.origem }}
           DESTINOS: ${{ inputs.destinos }}
+          RELER_ARQ: ${{ runner.temp }}/reler.txt
         run: node scan/cli.mjs salvas "$ORIGEM"
+      # O Google às vezes recusa a máquina inteira (GRU 0/36 em 05/12/2026 e 1/36 em 07/12; relida à mão em outra
+      # máquina, leu 36 e 33). Nesse caso o leitor grava os destinos sem leitura e esta origem roda de novo, uma vez só.
+      - if: always() && inputs.repeticao != '1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGEM: ${{ matrix.origem }}
+          RELER: ${{ runner.temp }}/reler.txt
+        run: |
+          [ -s "$RELER" ] || exit 0
+          echo "::warning::$ORIGEM: o Google recusou esta máquina; rodada nova pedida para $(cat "$RELER")"
+          gh workflow run salvas.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f origens="[\"$ORIGEM\"]" -f destinos="$(cat "$RELER")" -f repeticao=1
