@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { abrirChrome } from "./chrome.mjs";
 import { lerCalendario } from "./calendario.mjs";
-import { varrerSalvas, destinosParaReler } from "./salvas.mjs";
+import { varrerSalvas, destinosParaReler, destinosDoDia } from "./salvas.mjs";
 import { lerMenorPreco } from "./confirmar.mjs";
 import { etapa, postar } from "./enviar.mjs";
 import { melhoresPares } from "./pares.mjs";
@@ -69,9 +69,10 @@ async function confirmar([job, origem, destino, ida, volta]) {
 async function salvas([origem]) {
   v.iata(origem, "origem");
   const todos = JSON.parse(readFileSync(new URL("../rotas.json", import.meta.url), "utf8")).destinos;
-  // DESTINOS (opcional): reler só o que falhou na rodada; só vale destino que já está em rotas.json
+  // DESTINOS (opcional): só estes, desde que estejam em rotas.json; vazio = a parte do dia no rodízio
   const pedidos = (process.env.DESTINOS || "").split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
-  const destinos = pedidos.length ? todos.filter((d) => pedidos.includes(d)) : todos;
+  const destinos = pedidos.length ? todos.filter((d) => pedidos.includes(d)) : destinosDoDia(todos, new Date());
+  log(`${origem}: ${destinos.length} de ${todos.length} destinos hoje (${destinos.join(",")})`);
   const job = `salvas-${new Date().toISOString().slice(0, 10)}`;
   const chrome = await abrirChrome();
   let ok = 0;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { varrerSalvas } from "../scan/salvas.mjs";
+import { varrerSalvas, destinosDoDia, PARTES_DO_RODIZIO } from "../scan/salvas.mjs";
 import { lerCalendario } from "../scan/calendario.mjs";
 import { ErroBloqueio } from "../scan/navegador.mjs";
 
@@ -121,4 +121,14 @@ test("salvas: máquina recusada (menos da metade lida) pede os destinos sem leit
   // metade lida = as voltas da própria rodada bastam
   assert.deepEqual(destinosParaReler({ origem: "GRU", destinos, enviados: ["SSA/ida", "SSA/volta", "REC/ida", "REC/volta"] }), []);
   assert.deepEqual(destinosParaReler({ origem: "GRU", destinos: ["GRU"], enviados: [] }), []);
+});
+
+test("rodízio: em 3 dias seguidos lê todos os destinos, sem repetir", () => {
+  const todos = destinos(18);
+  const dias = [0, 1, 2].map((d) => destinosDoDia(todos, new Date(Date.UTC(2026, 11, 31 + d, 7))));
+  assert.deepEqual(dias.map((x) => x.length), [6, 6, 6]);
+  assert.deepEqual(dias.flat().sort(), [...todos].sort());
+  assert.equal(PARTES_DO_RODIZIO, 3);
+  // as três origens rodam em horas diferentes do mesmo dia: a parte tem de ser a mesma
+  assert.deepEqual(destinosDoDia(todos, new Date(Date.UTC(2026, 11, 31, 14))), dias[0]);
 });

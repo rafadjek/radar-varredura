@@ -8,6 +8,14 @@ const PAUSA_APOS_ERRO = 60000; // o erro agora é visto em segundos: sem esta pa
 const PAUSA_LONGA = 10 * 60000;
 export const PASSADAS = 3; // a completa + 2 voltas só com os trechos que o Google recusou
 
+// Rodízio (21/12/2026): desde 17/12 o Google recusa quase tudo (9 de 108 trechos em 21/12). Cada dia lê uma parte dos
+// destinos, a mesma nas três origens, porque o Worker monta o SAO com leituras do mesmo dia.
+export const PARTES_DO_RODIZIO = 3;
+export function destinosDoDia(destinos, data, partes = PARTES_DO_RODIZIO) {
+  const dia = Math.floor(data.getTime() / 86400000);
+  return destinos.filter((_, i) => i % partes === dia % partes);
+}
+
 // Destinos que valem uma rodada nova numa máquina nova: só quando o Google recusou a máquina (menos da metade dos
 // trechos lidos; GRU leu 0/36 em 05/12/2026 e 1/36 em 07/12, e a releitura em outra máquina leu 36 e 33). Poucas falhas
 // ficam para as voltas da própria rodada. Devolve os destinos com algum sentido sem leitura ([] = não precisa).
